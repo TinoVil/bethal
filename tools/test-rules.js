@@ -46,11 +46,31 @@ const entry = (data, more) => doc('entry', Object.assign({ rep: 'none', skip: []
   // time in note
   const T = [['Dentist at 10:30', '10:30'], ['Car service, drop off at 7:30', '07:30'], ['Flight 17h30', '17:30'], ['Hair 9.15', '09:15'], ['No time here', null], ['Room 1234', null], ['Yoga workshop', null]];
   for (const [t, w] of T) ok(timeInNote(t) === w, 'time in "' + t + '"', timeInNote(t));
+  // added after the System Audit, 18 Dec: am/pm, afternoon hours, dates are not times
+  const T2 = [['Dentist 3:30', '15:30'], ['Dentist 03:30', '03:30'], ['Pick up 3:30am', '03:30'], ['Dinner 7pm', '19:00'], ['Dinner 7 pm', '19:00'], ['Party 7:30 p.m.', '19:30'],
+    ['Lunch 12pm', '12:00'], ['Feed 12am', '00:00'], ['Meeting 11am', '11:00'], ['Plumber 18.12.2026', null], ['Plumber 18/12 at 10:00', '10:00'], ['Due 18.12 at 9h00', '09:00'],
+    ['Hair 9.15', '09:15'], ['Flight 17h30', '17:30'], ['Bring 2 plates', null], ['Room 12 am I right', '00:00'], ['Wake 6:00', '06:00'], ['Run 5:45', '17:45']];
+  for (const [t, w] of T2) ok(timeInNote(t) === w, 'time in "' + t + '"', timeInNote(t));
+  // every 2 weeks on several days counts calendar weeks (Monday to Sunday)
+  const two2 = { from: '2026-12-04', rep: '2week', days: [2, 5] };   // starts on a Friday
+  ok(occurs(two2, '2026-12-04') && occurs(two2, '2026-12-01') === false && !occurs(two2, '2026-12-08') && !occurs(two2, '2026-12-11') && occurs(two2, '2026-12-15') && occurs(two2, '2026-12-18'), 'every 2 weeks on Tue and Fri: the same calendar weeks');
+  // just before midnight: the 00:00 run still sends what was due at 23:56 to 23:59
+  const exLate = doc('exsession', { t: 'Late walk', dow: 5, at: '23:58', remind: true }, { owner: 'tino' });
+  ok(dueMessages([exLate], U('2026-12-19', '00:00')).some(m => m.key === 'ex:' + exLate.id + ':2026-12-18'), 'exercise at 23:58 is sent by the 00:00 run');
+  const profLate = doc('profile', { dq: true, dqAt: '23:57' }, { id: 'profile:jani' });
+  ok(dueMessages([profLate], U('2026-12-19', '00:00')).some(m => m.key === 'dinnerq:jani:2026-12-18'), 'dinner question at 23:57 is sent by the 00:00 run');
+  const profEve = doc('profile', { eve: true, eveAt: '23:59' }, { id: 'profile:tino' });
+  const tmrEntry = entry({ from: '2026-12-19', kind: 'maid', who: 'house' });
+  ok(dueMessages([profEve, tmrEntry], U('2026-12-19', '00:00')).some(m => m.key === 'tomorrow:tino:2026-12-19'), 'tomorrow summary at 23:59 is sent by the 00:00 run, about the right day');
+  ok(!dueMessages([profEve, tmrEntry], U('2026-12-19', '00:20')).some(m => m.key.startsWith('tomorrow:')), 'and not again later');
 
   // reminders
   const keys = (ms) => ms.map(m => m.key + '>' + m.to.join('+'));
   const has = (ms, part, to) => ms.some(m => m.key.includes(part) && (!to || m.to.join('+') === to));
   const appt = entry({ kind: 'appt', who: 'jani', from: '2026-12-19', note: 'Dentist', remind: 'evening', rto: 'jani' }, { id: 'appt1' });
+  // a wider window (the server uses 60 minutes) sends a missed reminder late; the sent table keeps it to once
+  ok(has(dueMessages([appt], U('2026-12-18', '18:50'), 60), 'appt1:2026-12-19:evening', 'jani'), 'a missed reminder is still sent within the hour');
+  ok(!dueMessages([appt], U('2026-12-18', '19:05'), 60).length, 'but not after the hour');
   ok(has(dueMessages([appt], U('2026-12-18', '18:05')), 'appt1:2026-12-19:evening', 'jani'), 'evening before, at 18:00, to Jani');
   ok(!dueMessages([appt], U('2026-12-18', '18:20')).length, 'evening reminder outside the 15-minute window');
   ok(!dueMessages([appt], U('2026-12-18', '17:59')).length, 'evening reminder not early');

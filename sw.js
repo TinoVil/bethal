@@ -1,8 +1,9 @@
 /* BETHAL service worker: works without signal, and shows the reminders. */
-const V = 'bethal-v2';
+const V = 'bethal-v3';
 const SHELL = ['./', './index.html', './css/look.css', './css/layout.css', './vendor/supabase.js', './js/config.js', './js/app.js', './js/store.js', './js/rules.js', './js/look.js', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
-self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });
+/* install: fetch fresh copies (not the browser's own saved ones), so a new version is whole */
+self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL.map(u => new Request(u, { cache: 'reload' })))).then(() => self.skipWaiting())); });
 self.addEventListener('activate', e => {
   /* only our own old caches: tinovil.github.io is shared with other apps */
   e.waitUntil(caches.keys().then(ks => Promise.all(ks.filter(k => k.startsWith('bethal-') && k !== V).map(k => caches.delete(k)))).then(() => self.clients.claim()));
@@ -18,10 +19,28 @@ self.addEventListener('fetch', e => {
       .catch(() => caches.match('./index.html')));
     return;
   }
-  e.respondWith(caches.match(r).then(hit => {                           // the rest: from the phone, refreshed in the background
-    const net = fetch(r).then(res => { if (res.ok || res.type === 'opaque') { const c = res.clone(); caches.open(V).then(x => x.put(r, c)); } return res; }).catch(() => hit);
-    return hit || net;
+  if (fonts) {                                                          // fonts: from the phone, refreshed in the background
+    e.respondWith(caches.match(r).then(hit => {
+      const net = fetch(r).then(res => { if (res.ok || res.type === 'opaque') { const c = res.clone(); caches.open(V).then(x => x.put(r, c)); } return res; }).catch(() => hit);
+      return hit || net;
+    }));
+    return;
+  }
+  /* BETHAL's own files: the newest when there is signal (so the page and its scripts are always the same
+     version), the phone's copy when there is none or the network is slow (4 seconds) */
+  e.respondWith(caches.match(r).then(hit => {
+    const net = fetch(r, { cache: 'no-cache' }).then(res => { if (res.ok) { const c = res.clone(); caches.open(V).then(x => x.put(r, c)); } return res; });
+    if (!hit) return net;
+    return Promise.race([net.catch(() => hit), new Promise(ok => setTimeout(() => ok(hit), 4000))]);
   }));
+});
+
+/* the phone's push address changed (iPhones do this quietly): make a new one at once;
+   BETHAL saves it on the server the next time it is opened */
+self.addEventListener('pushsubscriptionchange', e => {
+  const key = e.oldSubscription && e.oldSubscription.options && e.oldSubscription.options.applicationServerKey;
+  if (!key) return;
+  e.waitUntil(self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).catch(() => { }));
 });
 
 self.addEventListener('push', e => {

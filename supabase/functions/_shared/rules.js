@@ -19,9 +19,11 @@ export function occurs(e, s) {
   if (rep === 'month') return D(s).getDate() === D(e.from).getDate();
   const days = e.days && e.days.length ? e.days : [dow(e.from)];
   if (!days.includes(dow(s))) return false;
-  if (rep === '2week') return Math.floor((dayNo(s) - dayNo(e.from)) / 7) % 2 === 0;
+  if (rep === '2week') return (weekNo(s) - weekNo(e.from)) % 2 === 0;   // calendar weeks (Monday to Sunday)
   return true;
 }
+/** Calendar week number, weeks from Monday to Sunday (1 Jan 1970 was a Thursday) */
+const weekNo = s => Math.floor((dayNo(s) + 3) / 7);
 /** Is s the date a reminder belongs to (each date of a repeat; only the first day of a span) */
 export function reminderDay(e, s) {
   if ((e.rep || 'none') === 'none') return s === e.from;
@@ -57,10 +59,22 @@ export function dinnerStatus(docs, s) {
   return { k: 'open', txt: part('tino', t) + ' · ' + part('jani', j) };
 }
 
-/** First time in a note: "10:30", "7:30", "17h30", "9.15" -> "HH:MM", or null */
+/** The time in a note -> "HH:MM", or null.
+ *  Reads "10:30", "17h30", "3:30pm", "7pm", "7 p.m.", and "9.15" (only when there is no time with : or h,
+ *  and not a date such as "18.12.2026" or "18/12").
+ *  1:00 to 5:59 without am is the afternoon ("Dentist 3:30" is 15:30); write "03:30" or "3:30am" for the night. */
+const AP = '\\s*(am|pm|a\\.m\\.|p\\.m\\.)?(?![a-z])';
 export function timeInNote(note) {
-  const m = String(note || '').match(/(?:^|[^\d])([01]?\d|2[0-3])[:h.]([0-5]\d)(?!\d)/i);
-  return m ? pad(+m[1]) + ':' + m[2] : null;
+  const s = String(note || '');
+  const pick = (re) => { const m = s.match(re); return m ? { h: m[1], mm: m[2] || '00', ap: m[3] } : null; };
+  const t = pick(new RegExp('(?:^|[^\\d.\\/:])([01]?\\d|2[0-3])[:h]([0-5]\\d)(?!\\d)' + AP, 'i'))
+    || pick(new RegExp('(?:^|[^\\d.\\/:])(1[0-2]|0?[1-9])()\\s*(am|pm|a\\.m\\.|p\\.m\\.)(?![a-z])', 'i'))
+    || pick(new RegExp('(?:^|[^\\d.\\/:])([01]?\\d|2[0-3])\\.([0-5]\\d)(?![\\d]|[.\\/]\\d)' + AP, 'i'));
+  if (!t) return null;
+  let h = +t.h;
+  if (t.ap) { const pm = /^p/i.test(t.ap); if (h <= 12) { if (pm && h < 12) h += 12; if (!pm && h === 12) h = 0; } }
+  else if (h >= 1 && h <= 5 && !/^0/.test(t.h)) h += 12;
+  return pad(h) + ':' + t.mm;
 }
 
 export const PROFILE_DEFAULT = { vibe: 'peach', rem: true, eve: true, eveAt: '20:00', dq: true, dqAt: '16:00', list: false, ex: true, war: true };
@@ -113,21 +127,21 @@ export function dueMessages(docs, nowUtc, windowMin = 15, extra = {}) {
       out.push({ key: 'entry:' + d.id + ':' + s + ':' + e.remind, to, title: when + ': ' + lead(e), body: (e.note || KN[e.kind]) + span, url: './?day=' + s, tag: 'entry-' + d.id });
     }
   }
-  // 2. tomorrow summary
-  for (const w of ['tino', 'jani']) {
-    if (!wants(w, 'eve') || !due(today, prof[w].eveAt)) continue;
-    const es = entriesOn(docs, tomorrow);
+  // 2. tomorrow summary (yesterday too: a time just before midnight is only seen by the 00:00 run)
+  for (const w of ['tino', 'jani']) for (const d0 of [yest, today]) {
+    if (!wants(w, 'eve') || !due(d0, prof[w].eveAt)) continue;
+    const tm = add(d0, 1), es = entriesOn(docs, tm);
     if (!es.length) continue;
-    const st = dinnerStatus(docs, tomorrow);
-    out.push({ key: 'tomorrow:' + w + ':' + tomorrow, to: [w], title: 'Tomorrow, ' + fmt(tomorrow), body: es.map(d => (d.data.who === 'house' ? '' : NAMES[d.data.who] + ': ') + (d.data.note || KN[d.data.kind])).join('. ') + '. ' + st.txt + '.', url: './?day=' + tomorrow, tag: 'tomorrow' });
+    const st = dinnerStatus(docs, tm);
+    out.push({ key: 'tomorrow:' + w + ':' + tm, to: [w], title: 'Tomorrow, ' + fmt(tm), body: es.map(d => (d.data.who === 'house' ? '' : NAMES[d.data.who] + ': ') + (d.data.note || KN[d.data.kind])).join('. ') + '. ' + st.txt + '.', url: './?day=' + tm, tag: 'tomorrow' });
   }
   // 3. dinner tonight?
-  for (const w of ['tino', 'jani']) {
-    if (!wants(w, 'dq') || !due(today, prof[w].dqAt)) continue;
-    const me = dinnerOf(docs, today, w);
+  for (const w of ['tino', 'jani']) for (const d0 of [yest, today]) {
+    if (!wants(w, 'dq') || !due(d0, prof[w].dqAt)) continue;
+    const me = dinnerOf(docs, d0, w);
     if (me.v) continue;
-    const o = w === 'tino' ? 'jani' : 'tino', x = dinnerOf(docs, today, o);
-    out.push({ key: 'dinnerq:' + w + ':' + today, to: [w], title: 'Dinner tonight?', body: 'You have not said yet. ' + NAMES[o] + ' is ' + (x.v === 'in' ? 'in' : x.why === 'Away' ? 'away' : x.v === 'out' ? 'out' : 'not answered yet') + '.', url: './?tab=home', tag: 'dinnerq', actions: [{ action: 'in', title: 'In' }, { action: 'out', title: 'Out' }] });
+    const o = w === 'tino' ? 'jani' : 'tino', x = dinnerOf(docs, d0, o);
+    out.push({ key: 'dinnerq:' + w + ':' + d0, to: [w], title: 'Dinner tonight?', body: 'You have not said yet. ' + NAMES[o] + ' is ' + (x.v === 'in' ? 'in' : x.why === 'Away' ? 'away' : x.v === 'out' ? 'out' : 'not answered yet') + '.', url: './?tab=home', tag: 'dinnerq', actions: [{ action: 'in', title: 'In' }, { action: 'out', title: 'Out' }] });
   }
   // 4. list: items the other one added since the last list message (at most once an hour)
   for (const w of ['tino', 'jani']) {
@@ -146,8 +160,10 @@ export function dueMessages(docs, nowUtc, windowMin = 15, extra = {}) {
   for (const d of live(docs, 'exsession')) {
     const e = d.data, w = d.owner;
     if (!w || !e.remind || !e.at || !wants(w, 'ex')) continue;
-    if (dow(today) !== e.dow || !due(today, e.at)) continue;
-    out.push({ key: 'ex:' + d.id + ':' + today, to: [w], title: 'Exercise: ' + e.t, body: 'Today at ' + e.at + '.', url: './?tab=ex', tag: 'ex-' + d.id });
+    for (const d0 of [yest, today]) {
+      if (dow(d0) !== e.dow || !due(d0, e.at)) continue;
+      out.push({ key: 'ex:' + d.id + ':' + d0, to: [w], title: 'Exercise: ' + e.t, body: 'Today at ' + e.at + '.', url: './?tab=ex', tag: 'ex-' + d.id });
+    }
   }
   // 6. warranties, 30 days before they end, at 09:00
   for (const d of live(docs, 'appliance')) {

@@ -89,14 +89,14 @@ function entRow(doc, d, full, showWho) {
   const acts = full ? `<div class="eacts">${(e.rep || 'none') !== 'none' ? `<button class="mini" data-a="moveone" data-id="${doc.id}" data-d="${d}">Move this date</button><button class="mini" data-a="skip" data-id="${doc.id}" data-d="${d}">Skip this date</button>` : ''}<button class="mini" data-a="entedit" data-id="${doc.id}">Change</button></div>` : '';
   return `<div class="ent"><div class="eico k-${e.kind}">${ic(k.icon, 18)}</div><div class="etext"><div><b>${k.name}</b> · ${esc(e.note)}</div>${meta.length ? `<div class="emeta">${meta.join('<span>·</span>')}</div>` : ''}${acts}</div></div>`;
 }
-const offl = () => (!store.st.online || store.pending()) && !store.DEMO ? `<div class="offl">${ic('wifi', 18)}<span>${!store.st.online ? 'No signal. You can read everything and tick off the list.' : 'Sending your changes.'}${store.pending() ? ` ${store.pending()} change${store.pending() > 1 ? 's' : ''} will go through when there is signal.` : ' Changes go through when there is signal.'}</span></div>` : '';
+const offl = () => store.st.lastError && store.st.online && !store.pending() && !store.DEMO ? `<div class="offl">${ic('info', 18)}<span>${esc(store.st.lastError)}. Please make that change again.</span></div>` : (!store.st.online || store.pending()) && !store.DEMO ? `<div class="offl">${ic('wifi', 18)}<span>${!store.st.online ? 'No signal. You can read everything and tick off the list.' : 'Sending your changes.'}${store.pending() ? ` ${store.pending()} change${store.pending() > 1 ? 's' : ''} will go through when there is signal.` : ' Changes go through when there is signal.'}</span></div>` : '';
 const sw = (on, a, v) => `<button class="sw ${on ? 'on' : ''}" role="switch" aria-checked="${on}" data-a="${a}" data-v="${v || ''}"></button>`;
 const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 
 /* exercise */
 const exPlan = w => store.get('explan:' + w);
 const exShared = w => { const p = exPlan(w); return !!(p && p.data.shared); };
-const sessions = w => L('exsession').filter(d => d.owner === w).sort((a, b) => (a.data.at || '').localeCompare(b.data.at || ''));
+const sessions = w => (w !== me() && !exShared(w)) ? [] : L('exsession').filter(d => d.owner === w).sort((a, b) => (a.data.at || '').localeCompare(b.data.at || ''));
 const sessOn = (w, s) => sessions(w).filter(d => d.data.dow === dow(s));
 const exDone = (sid, s) => { const x = store.get('exdone:' + sid + ':' + s); return !!(x && x.data.done); };
 function sessRow(doc, s, mine, past) {
@@ -570,7 +570,7 @@ const setDinner = (d, w, v) => store.put({ id: 'dinner:' + d + ':' + w, kind: 'd
 async function refreshPush() { S.push = await store.pushState(); render(); }
 function setShared(sh) {
   const m = me();
-  store.put({ id: 'explan:' + m, kind: 'explan', owner: m, private: !sh, data: { shared: sh } });
+  store.put({ id: 'explan:' + m, kind: 'explan', owner: m, private: false, data: { shared: sh } });   // always shared, so the other phone hears 'private now' and hides the plan
   store.all().filter(d => (d.kind === 'exsession' || d.kind === 'exdone') && d.owner === m).forEach(d => store.put({ id: d.id, kind: d.kind, owner: m, private: !sh, data: d.data, deleted: d.deleted }));
 }
 
@@ -622,7 +622,7 @@ const A = {
     const cur = din(x.d, x.w), nv = cur.v === x.v && !cur.rep ? null : x.v;
     setDinner(x.d, x.w, nv);
     const st = dinStatus(x.d);
-    if (x.d === TODAY() && nv) { store.notify({ type: 'dinner', d: x.d, v: nv }).catch(() => { }); toast(`${NM(other())} gets a message: "${NM(x.w)}: ${nv === 'in' ? 'In' : 'Out'} for dinner tonight".${st.k === 'together' ? ' Dinner together.' : ''}`); }
+    if (x.d === TODAY() && nv) { store.notify({ type: 'dinner', d: x.d, v: nv }).catch(() => { }); toast(`${NM(other())} gets a message${store.st.online ? '' : ' when there is signal'}: "${NM(x.w)}: ${nv === 'in' ? 'In' : 'Out'} for dinner tonight".${st.k === 'together' ? ' Dinner together.' : ''}`); }
     else toast(nv ? `Saved: ${nv === 'in' ? 'In' : 'Out'} on ${fmt(x.d)}.` : 'Answer taken back.');
   },
   dinrep(x) { store.put({ kind: 'dinrep', data: { w: me(), dow: dow(x.d), v: x.v } }); toast(`${x.v === 'in' ? 'In' : 'Out'} for dinner every ${DOWL[dow(x.d)]}. A single day can still be changed.`); },
@@ -708,7 +708,7 @@ const A = {
     if (k === 'exsession') {
       if (!e.days.length) { e.err = 'Pick a day.'; return; }
       const priv = !exShared(me());
-      if (!exPlan(me())) store.put({ id: 'explan:' + me(), kind: 'explan', owner: me(), private: priv, data: { shared: !priv } });
+      if (!exPlan(me())) store.put({ id: 'explan:' + me(), kind: 'explan', owner: me(), private: false, data: { shared: !priv } });
       if (e.id) store.put({ id: e.id, kind: k, owner: me(), private: priv, data: { dow: e.days[0], t: e.t.trim(), at: e.at || '', remind: !!e.remind } });
       else e.days.forEach(dd => store.put({ kind: k, owner: me(), private: priv, data: { dow: dd, t: e.t.trim(), at: e.at || '', remind: !!e.remind } }));
     }

@@ -1,6 +1,6 @@
 // Sends one message to every phone (push subscription) of the given people. Deletes dead subscriptions (404/410).
 import webpush from 'npm:web-push@3.6.7';
-import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import { createClient, SupabaseClient } from 'npm:@supabase/supabase-js@2.120.1';   // pinned: the same as vendor/supabase.js
 
 export type Msg = { title: string; body: string; url?: string; tag?: string; actions?: { action: string; title: string }[] };
 
@@ -23,7 +23,7 @@ export async function sendTo(db: SupabaseClient, who: string[], msg: Msg) {
   const payload = JSON.stringify({ title: msg.title, body: msg.body, url: msg.url || './', tag: msg.tag, actions: msg.actions });
   for (const s of subs || []) {
     try {
-      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 6 * 3600, urgency: 'high' });
+      await webpush.sendNotification({ endpoint: s.endpoint, keys: { p256dh: s.p256dh, auth: s.auth } }, payload, { TTL: 3600, urgency: 'high' }); // TTL: a reminder older than an hour is not worth showing
       res.sent++;
     } catch (e) {
       const code = (e as { statusCode?: number }).statusCode;

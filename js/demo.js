@@ -33,7 +33,7 @@ export function demoDocs() {
   d('a1', 'appliance', { name: 'Fridge', bought: '2025-03', until: add(T, 400), remind: true });
   d('a2', 'appliance', { name: 'Washing machine', bought: '2024-01', until: add(T, 20), remind: true });
   d('n1', 'note', { title: 'Bin day', text: 'Thursday morning. Bins out on Wednesday night.' });
-  d('explan:tino', 'explan', { shared: false }, 'tino', { owner: 'tino', private: true });
+  d('explan:tino', 'explan', { shared: false }, 'tino', { owner: 'tino' });   // the plan's on/off is always shared; the sessions stay private
   d('explan:jani', 'explan', { shared: true }, 'jani', { owner: 'jani' });
   d('s1', 'exsession', { dow: dow(T), t: 'Run 5 km', at: '06:15', remind: true }, 'tino', { owner: 'tino', private: true });
   d('s2', 'exsession', { dow: dow(T), t: 'Pilates', at: '18:00', remind: true }, 'jani', { owner: 'jani' });

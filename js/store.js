@@ -45,7 +45,11 @@ export function put(fields) {
   };
   const d = Object.assign({}, old || { created_at: nowIso(), created_by: st.me }, row, { updated_at: nowIso(), updated_by: st.me });
   docs.set(id, d); saveDocs();
-  outbox = outbox.filter(o => o.id !== id); outbox.push({ id, row }); saveOutbox();
+  // base: the server's time stamp this change was made on (kept from the first change still waiting); at: when it was made here
+  const waiting = outbox.find(o => o.id === id);
+  const base = waiting ? waiting.base : (old && !old.local ? old.updated_at : null);
+  d.local = true;
+  outbox = outbox.filter(o => o.id !== id); outbox.push({ id, row, base, at: nowIso() }); saveOutbox();
   emit(); flush();
   return d;
 }
@@ -63,17 +67,42 @@ export async function flush() {
   try {
     while (outbox.length) {
       const o = outbox[0];
-      const { data, error } = await sb.from('docs').upsert(o.row).select().single();
-      if (error) {
-        if (/fetch|network|Failed/i.test(error.message || '')) break;   // no signal: try later
-        console.warn('BETHAL: change refused', o.id, error.message); st.lastError = error.message;
-        outbox.shift(); saveOutbox(); continue;
+      // Did the other phone change or remove it since this change was made? Then the newest edit wins,
+      // and something removed is not brought back by an older change.
+      if (o.base) {
+        const cur = await sb.from('docs').select('*').eq('id', o.id).maybeSingle();
+        if (cur.error) { if (keep(cur)) break; }
+        else if (cur.data) {
+          const s = cur.data, t = Date.parse(s.updated_at), theirs = s.updated_by !== st.me && t > Date.parse(o.base);
+          if (theirs && ((s.deleted && !o.row.deleted) || t > Date.parse(o.at || 0))) {
+            drop(o); if (!outbox.some(x => x.id === s.id)) { docs.set(s.id, s); saveDocs(); } continue;   // theirs is newer: keep theirs
+          }
+        }
       }
-      outbox.shift(); saveOutbox();
-      if (data && !outbox.some(x => x.id === data.id)) { docs.set(data.id, data); saveDocs(); }
+      const res = await sb.from('docs').upsert(o.row).select().single();
+      if (res.error) {
+        if (keep(res)) break;                                                  // try again later, change kept
+        console.warn('BETHAL: change refused', o.id, res.error.message); st.lastError = 'A change could not be saved (' + res.error.message + ')';
+        const refused = LS.get('refused', []); refused.push({ o, why: res.error.message, when: nowIso() }); LS.set('refused', refused.slice(-50));
+        drop(o); continue;
+      }
+      drop(o); st.lastError = null;
+      if (res.data &&!outbox.some(x => x.id === res.data.id)) { docs.set(res.data.id, res.data); saveDocs(); }
     }
   } catch (e) { /* offline */ }
   flush.busy = false; emit();
+  if (!outbox.length) flushNotify();   // after the dinner answer itself is saved
+}
+/* take this one change off the list (not simply the first: a new change may have come in while it was sent) */
+const drop = o => { outbox = outbox.filter(x => x !== o); saveOutbox(); };
+/* Keep the change and try later, unless the server clearly says no for good (a data rule or a bad row).
+   No signal, a paused or busy server, or an old login: keep. Login expired: ask for a fresh one. */
+function keep(res) {
+  const s = res.status || 0, code = (res.error && res.error.code) || '';
+  if (s === 401 || code === 'PGRST301' || /JWT/i.test(res.error && res.error.message || '')) { sb.auth.refreshSession().catch(() => { }); return true; }
+  if (s === 0 || s === 408 || s === 425 || s === 429 || s >= 500) return true;
+  if (/fetch|network|Failed|timeout|Load failed/i.test(res.error && res.error.message || '')) return true;
+  return false;   // 400, 403, 404, 409, 422: refused for good (kept in 'refused' on this phone)
 }
 
 async function pull() {
@@ -133,7 +162,23 @@ async function afterSignIn() {
     }
   } catch (e) { /* offline: keep the cached name */ }
   st.ready = true; emit();
-  if (st.me) { live(); await flush(); await pull(); }
+  if (st.me) { live(); healPush(); await flush(); await pull(); }
+}
+/* Reminders allowed on this phone? Then save the phone again on every open. The server removes a phone
+   whose push address died, and iPhones change the address quietly; this brings it back. */
+async function healPush() {
+  try {
+    if (DEMO || !pushSupported() || Notification.permission !== 'granted' || !navigator.onLine) return;
+    const reg = await navigator.serviceWorker.ready;
+    let s = await reg.pushManager.getSubscription();
+    if (!s) s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(C.vapid) });
+    await savePush(s);
+  } catch (e) { console.warn('BETHAL: reminders', e.message || e); }
+}
+async function savePush(s) {
+  const j = s.toJSON();
+  const { error } = await sb.from('push_subs').upsert({ endpoint: j.endpoint, user_id: st.session.user.id, who: st.me, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) });
+  if (error) throw new Error('Could not save this phone for reminders: ' + error.message);
 }
 export async function sendLink(email) {
   const { error } = await sb.auth.signInWithOtp({ email, options: { shouldCreateUser: false, emailRedirectTo: location.origin + location.pathname } });
@@ -180,9 +225,7 @@ export async function subscribePush() {
   const reg = await navigator.serviceWorker.ready;
   let s = await reg.pushManager.getSubscription();
   if (!s) s = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64(C.vapid) });
-  const j = s.toJSON();
-  const { error } = await sb.from('push_subs').upsert({ endpoint: j.endpoint, user_id: st.session.user.id, who: st.me, p256dh: j.keys.p256dh, auth: j.keys.auth, ua: navigator.userAgent.slice(0, 200) });
-  if (error) throw new Error('Could not save this phone for reminders: ' + error.message);
+  await savePush(s);
   return 'on';
 }
 async function unsubscribePush() {
@@ -191,8 +234,19 @@ async function unsubscribePush() {
 }
 /** Ask the server to send a message now: {type:'dinner', d, v} | {type:'cheer'} | {type:'test'} */
 export async function notify(body) {
-  if (DEMO || !sb || !navigator.onLine) return { ok: false, offline: true };
+  if (DEMO || !sb) return { ok: false, offline: true };
+  const later = () => { if (body.type === 'dinner') { const q = LS.get('notifyq', []).filter(x => !(x.body.type === 'dinner' && x.body.d === body.d)); q.push({ body, at: nowIso() }); LS.set('notifyq', q); } return { ok: false, offline: true, queued: body.type === 'dinner' }; };
+  if (!navigator.onLine) return later();
   const { data, error } = await sb.functions.invoke('notify', { body });
-  if (error) throw error;
+  if (error) { if (/fetch|network|Failed|Load failed/i.test(error.message || '') || (error.context && error.context.status >= 500)) return later(); throw error; }
   return data;
+}
+/* dinner messages given without signal: send them when there is signal, if still within 3 hours (only the newest per day) */
+async function flushNotify() {
+  const q = LS.get('notifyq', []); if (!q.length || !sb || !st.session || !navigator.onLine) return;
+  LS.set('notifyq', []);
+  for (const x of q) {
+    if (Date.now() - Date.parse(x.at) > 3 * 3600e3) continue;
+    try { await sb.functions.invoke('notify', { body: x.body }); } catch (e) { /* give up on this one */ }
+  }
 }

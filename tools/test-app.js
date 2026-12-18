@@ -56,6 +56,14 @@ app.whenReady().then(async () => {
       const e2 = await js(`(document.querySelector('.help.err')||{}).textContent||''`);
       ok(/expired|used already/.test(e2), 'a used or wrong link opened in the app says so, with the paste box', e2);
       await shot('signin-badlink');
+      await w.loadURL('http://localhost:8765/?demo=1&me=jani&tab=ex'); await wait(2500);
+      await js(`BETHAL.S.exwho='other';BETHAL.render()`); await wait(300);
+      ok(await js(`!/Run 5 km/.test(document.body.textContent)`), 'Jani does not see Tino\'s private exercise plan');
+      await js(`BETHAL.S.exwho='me';BETHAL.render()`); await wait(300);
+      ok(await js(`/Pilates/.test(document.body.textContent)`), 'Jani sees her own plan');
+      await w.loadURL('http://localhost:8765/?demo=1&me=tino&tab=ex'); await wait(2500);
+      await js(`BETHAL.S.exwho='other';BETHAL.render()`); await wait(300);
+      ok(await js(`/Pilates/.test(document.body.textContent)`), 'Tino sees Jani\'s shared plan');
       await w.loadURL('http://localhost:8765/?demo=1&me=tino&tab=shop'); await wait(2500);
       ok(await js(`BETHAL.S.tab==='shop' && !/tab=/.test(location.search)`), 'a link from a reminder opens the right page (tab=shop)');
       await w.loadURL('http://localhost:8765/?demo=1&me=tino&dinner=out'); await wait(2500);
