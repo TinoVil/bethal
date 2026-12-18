@@ -1,5 +1,5 @@
 /* BETHAL service worker: works without signal, and shows the reminders. */
-const V = 'bethal-v1';
+const V = 'bethal-v2';
 const SHELL = ['./', './index.html', './css/look.css', './css/layout.css', './vendor/supabase.js', './js/config.js', './js/app.js', './js/store.js', './js/rules.js', './js/look.js', './manifest.webmanifest', './icons/icon-192.png', './icons/apple-touch-icon.png'];
 
 self.addEventListener('install', e => { e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())); });

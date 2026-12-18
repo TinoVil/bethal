@@ -457,14 +457,17 @@ function signIn() {
   const iosFirst = ios && !stand ? `<div class="warn">${ic('info', 18)}<span><b>On an iPhone, start from the home screen.</b> In Safari tap ${ic('share', 15)} Share, then Add to Home Screen, then Add. Open BETHAL from the new icon and sign in there.</span></div>` : '';
   let body, foot;
   if (a.step === 'sent') {
-    body = `<div class="card"><div class="ctitle" style="margin-bottom:6px">Check your email</div><div class="sub">We sent a sign-in link to <b>${esc(a.email)}</b>.</div>
-    <div class="sub" style="margin-top:10px"><b>${desk ? 'On this computer' : ios ? 'On this iPhone' : 'On this phone'}:</b> ${ios ? 'the link opens Safari, not BETHAL. So press and hold the link in the email, tap Copy Link, and paste it here.' : 'tap the link in the email. Or copy the link and paste it here.'}</div>
-    <textarea class="inp" style="margin-top:10px;height:70px" data-in="auth.link" placeholder="Paste the link from the email here">${esc(a.link)}</textarea>
+    const top = a.have
+      ? `<div class="ctitle" style="margin-bottom:6px">Paste your sign-in link</div><div class="sub">Press and hold the link you were sent, tap <b>Copy</b>, and paste it here. A link works once, for 1 hour.</div>`
+      : `<div class="ctitle" style="margin-bottom:6px">Check your email</div><div class="sub">We sent a sign-in link to <b>${esc(a.email)}</b>.</div>
+    <div class="sub" style="margin-top:10px"><b>${desk ? 'On this computer' : ios ? 'On this iPhone' : 'On this phone'}:</b> ${ios ? 'the link opens Safari, not BETHAL. So press and hold the link in the email, tap Copy Link, and paste it here.' : 'tap the link in the email. Or copy the link and paste it here.'}</div>`;
+    body = `<div class="card">${top}
+    <textarea class="inp" style="margin-top:10px;height:70px" data-in="auth.link" placeholder="Paste the link here">${esc(a.link)}</textarea>
     ${a.err ? `<div class="help err">${esc(a.err)}</div>` : ''}
-    <button class="mini" style="margin-top:12px" data-a="signback">Use another email address</button></div>`;
+    <button class="mini" style="margin-top:12px" data-a="signback">${a.have ? 'Back' : 'Use another email address'}</button></div>`;
     foot = `<button class="pill full" data-a="uselink" ${a.busy ? 'disabled' : ''}>${a.busy ? 'Signing in…' : 'Sign in with this link'}</button>`;
   } else {
-    body = `${iosFirst}<div class="card"><div class="fl" style="margin-top:2px">Your email address</div><input class="inp" type="email" inputmode="email" autocomplete="email" data-in="auth.email" placeholder="name@example.com" value="${esc(a.email)}"><div class="help">${ic('lock', 14)}<span>Only Tino and Jani can get in. Nobody else can sign up.</span></div>${a.err ? `<div class="help err">${esc(a.err)}</div>` : ''}</div>`;
+    body = `${iosFirst}<div class="card"><div class="fl" style="margin-top:2px">Your email address</div><input class="inp" type="email" inputmode="email" autocomplete="email" data-in="auth.email" placeholder="name@example.com" value="${esc(a.email)}"><div class="help">${ic('lock', 14)}<span>Only Tino and Jani can get in. Nobody else can sign up.</span></div>${a.err ? `<div class="help err">${esc(a.err)}</div>` : ''}<button class="mini" style="margin-top:12px" data-a="havelink">I have a sign-in link already</button></div>`;
     foot = `<button class="pill full" data-a="signsend" ${a.busy ? 'disabled' : ''}>${a.busy ? 'Sending…' : 'Send me a sign-in link'}</button>`;
   }
   return `<div class="onb"><div class="obody" id="OB">${h}${body}</div><div class="ofoot">${foot}</div></div>`;
@@ -720,7 +723,8 @@ const A = {
     try { await store.sendLink(em); a.step = 'sent'; } catch (e) { a.err = /signups not allowed|not found|Signups/i.test(e.message) ? 'This email address has no BETHAL login. Use the address Tino invited.' : /rate|seconds/i.test(e.message) ? 'Too many emails. Wait a minute and try again.' : e.message; }
     a.busy = false; render();
   },
-  signback() { S.auth.step = 'email'; S.auth.err = ''; S.auth.link = ''; },
+  signback() { S.auth.step = 'email'; S.auth.err = ''; S.auth.link = ''; S.auth.have = false; },
+  havelink() { S.auth.step = 'sent'; S.auth.err = ''; S.auth.link = ''; S.auth.have = true; },
   async uselink() { const a = S.auth; a.busy = true; a.err = ''; render(); try { await store.useLink(a.link); } catch (e) { a.err = e.message; } a.busy = false; render(); },
   async claim(x) { const a = S.auth; a.err = ''; try { await store.claim(x.v); startOnb(); } catch (e) { a.err = e.message; } render(); },
   async signout() { await store.signOut(); },
@@ -772,14 +776,19 @@ function fromUrl() {
   if (p.get('info')) S.info = p.get('info');
   const dn = p.get('dinner');
   if ((dn === 'in' || dn === 'out') && me()) { setDinner(TODAY(), me(), dn); store.notify({ type: 'dinner', d: TODAY(), v: dn }).catch(() => { }); toast(`Answered ${dn === 'in' ? 'In' : 'Out'} for dinner tonight. ${NM(other())} is told.`); S.tab = 'home'; }
-  if ([...p.keys()].some(k => ['day', 'tab', 'info', 'dinner'].includes(k))) { ['day', 'tab', 'info', 'dinner'].forEach(k => p.delete(k)); history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '')); }
+  if ([...p.keys()].some(k => ['day', 'tab', 'info', 'dinner'].includes(k))) { ['day', 'tab', 'info', 'dinner'].forEach(k => p.delete(k)); window.history.replaceState(null, '', location.pathname + (p.toString() ? '?' + p : '')); }
 }
 
 /* ================= start ================= */
 if ('serviceWorker' in navigator && !store.DEMO) navigator.serviceWorker.register('./sw.js').catch(e => console.warn('BETHAL: service worker', e));
-if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.url) { history.replaceState(null, '', ev.data.url); fromUrl(); render(); } });
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', ev => { if (ev.data && ev.data.url) { window.history.replaceState(null, '', ev.data.url); fromUrl(); render(); } });
 render();
-store.init().then(() => {
+/* a sign-in link made by the Night Shift (tools/make-link.js): ./?token_hash=…&type=magiclink signs in on opening.
+   It points at BETHAL itself, so a WhatsApp preview only fetches the page and cannot use the link up. */
+const linkIn = new URLSearchParams(location.search).get('token_hash') && !store.DEMO ? location.href : '';
+if (linkIn) window.history.replaceState(null, '', location.pathname);
+store.init().then(async () => {
+  if (linkIn && !store.st.session) { S.auth.busy = true; render(); try { await store.useLink(linkIn); } catch (e) { S.auth.step = 'sent'; S.auth.link = ''; S.auth.err = e.message; } S.auth.busy = false; }
   S.view = view();
   if (store.st.me) { fromUrl(); if (store.st.session && !store.DEMO) startOnbIfNew(); }
   refreshPush(); render();

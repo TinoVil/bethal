@@ -22,6 +22,9 @@ app.whenReady().then(async () => {
   await new Promise(r => server.listen(8765, r));
   const size = mode === 'desk' ? [1366, 860] : [390, 844];
   const w = new BrowserWindow({ show: false, width: size[0], height: size[1], useContentSize: true, webPreferences: { offscreen: true } });
+  // start clean: an old service worker from an earlier run would otherwise serve old copies of the app
+  await w.webContents.session.clearStorageData({ storages: ['serviceworkers', 'cachestorage', 'localstorage', 'indexdb'] });
+  await w.webContents.session.clearCache();
   const errs = [];
   w.webContents.on('console-message', (e, lvl, msg) => { if (lvl >= 3 || (lvl >= 2 && !/Electron Security|BETHAL: pull/.test(msg))) errs.push(msg.slice(0, 300)); });
   w.webContents.on('render-process-gone', (e, d) => errs.push('renderer gone ' + d.reason));
@@ -45,6 +48,18 @@ app.whenReady().then(async () => {
       const err = await js(`(document.querySelector('.help.err')||{}).textContent||''`);
       ok(/no BETHAL login|Too many/.test(err), 'an unknown email is refused (sign-ups are off)', err);
       await shot('signin-refused');
+      await js(`document.querySelector('[data-a="havelink"]').click()`); await wait(400);
+      ok(await js(`!!document.querySelector('[data-in="auth.link"]') && /Paste your sign-in link/.test(document.body.textContent)`), '"I have a sign-in link already" opens the paste box without sending an email');
+      await shot('signin-paste');
+      await w.loadURL('http://localhost:8765/?token_hash=0000bethaltest&type=magiclink'); await wait(4000);
+      ok(await js(`location.search===''`), 'a link opened in the app is taken out of the address bar');
+      const e2 = await js(`(document.querySelector('.help.err')||{}).textContent||''`);
+      ok(/expired|used already/.test(e2), 'a used or wrong link opened in the app says so, with the paste box', e2);
+      await shot('signin-badlink');
+      await w.loadURL('http://localhost:8765/?demo=1&me=tino&tab=shop'); await wait(2500);
+      ok(await js(`BETHAL.S.tab==='shop' && !/tab=/.test(location.search)`), 'a link from a reminder opens the right page (tab=shop)');
+      await w.loadURL('http://localhost:8765/?demo=1&me=tino&dinner=out'); await wait(2500);
+      ok(await js(`/Answered Out/.test(document.body.textContent) && !/dinner=/.test(location.search)`), 'the dinner Out button on a reminder answers Out');
     } else {
       await w.loadURL('http://localhost:8765/?demo=1&me=tino');
       await js(`localStorage.clear()`); await w.reload(); await wait(2500);
