@@ -1,0 +1,21 @@
+# Keeps the free Supabase project awake: a free project sleeps after a week without use.
+# Once a day this asks the database the time (function ping; it reads no data).
+# The anon key is public (it is also in js/config.js); the data is protected by the logins.
+name: Wake BETHAL
+on:
+  schedule:
+    - cron: '17 4 * * *'
+  workflow_dispatch:
+jobs:
+  ping:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping the database
+        env:
+          ANON: eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InBzY3Jsc2psZGNoeWdveGVvY2x4Iiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTc2MTc0MjQsImV4cCI6MjExMzE5MzQyNH0.WyiijxAXmJxnQ2ymgwrBNboHMEc03WKy6tVomms0zWE
+        run: |
+          code=$(curl -s -o out.txt -w '%{http_code}' -X POST \
+            'https://pscrlsjldchygoxeoclx.supabase.co/rest/v1/rpc/ping' \
+            -H "apikey: $ANON" -H "Authorization: Bearer $ANON" -H 'Content-Type: application/json' -d '{}')
+          echo "status $code: $(cat out.txt)"
+          test "$code" = "200"

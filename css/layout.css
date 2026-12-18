@@ -1,0 +1,34 @@
+/* BETHAL: the real app's frame. The phone and computer frames of the mockup become the whole screen. */
+html,body{height:100%}
+html{background:var(--cream)}
+body{background:var(--cream);overscroll-behavior:none}
+#app.app{position:fixed;inset:0;height:auto}
+#app.ph{padding-top:env(safe-area-inset-top)}
+#app.desk.app{height:auto}
+.ph .main{padding:6px 16px calc(120px + env(safe-area-inset-bottom))}
+.ph .tabs{height:calc(62px + env(safe-area-inset-bottom));padding:8px 6px env(safe-area-inset-bottom)}
+.ph .fab{bottom:calc(78px + env(safe-area-inset-bottom))}
+.ph .toast{bottom:calc(84px + env(safe-area-inset-bottom))}
+.ph .sfoot,.ph .ofoot{padding-bottom:calc(16px + env(safe-area-inset-bottom))}
+.ph .sheet{max-height:calc(100% - 30px)}
+.desk .main{padding:22px 30px 40px}
+.desk .main>*{max-width:1240px}
+.desk .side{overflow-y:auto}
+.onb,.daypage,.rpage{padding-top:env(safe-area-inset-top)}
+#app.ph .onb,#app.ph .daypage,#app.ph .rpage{padding-top:0}
+.tab{font-size:11px}
+.loading{position:fixed;inset:0;display:grid;place-items:center;font-family:'Fraunces',Georgia,serif;font-size:34px;letter-spacing:.16em;color:var(--coralD)}
+.err{color:#B3252F}
+.inp[type=time],.inp[type=date],.inp[type=month]{appearance:none;-webkit-appearance:none}
+.tinp{height:36px;border-radius:10px;border:1.5px solid var(--line);background:var(--field,#fff);padding:0 8px;font:inherit;font-weight:700;font-size:13.5px;color:var(--ink)}
+.rowbtn{display:flex;width:100%;text-align:left;align-items:flex-start;gap:12px}
+.del{color:#B3252F}
+.linkrow{display:flex;gap:8px;margin-top:10px}
+.sess .st{cursor:default}
+.sess button.st{text-align:left}
+.desk .sheet{max-height:calc(100% - 60px)}
+/* on the computer, a header with a button gets room for two lines of text above it */
+.desk .hero.small:has(>.pill){height:220px}
+.desk .hero:not(.small):has(>.pill){height:226px}
+.desk .hero:has(>.pill) .hsub{max-width:620px}
+@media print{.pbar{display:none}.rpage{position:static}#app>*:not(.rpage){display:none}}
