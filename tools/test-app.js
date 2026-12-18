@@ -28,7 +28,14 @@ app.whenReady().then(async () => {
   const js = c => w.webContents.executeJavaScript(c);
   const shot = async n => { const img = await w.webContents.capturePage(); fs.writeFileSync(path.join(outdir, mode + '-' + n + '.png'), img.toPNG()); };
   try {
-    if (mode === 'signin') {
+    if (mode === 'live') {
+      await w.loadURL('https://tinovil.github.io/bethal/');
+      await wait(5000);
+      ok(await js(`!!document.querySelector('[data-a="signsend"]')`), 'the live site opens on the sign-in page');
+      ok(await js(`navigator.serviceWorker.getRegistration().then(r=>!!r)`), 'the live site registers its service worker');
+      ok(await js(`fetch('manifest.webmanifest').then(r=>r.json()).then(m=>m.name==='BETHAL')`), 'the home-screen manifest is there');
+      await shot('live');
+    } else if (mode === 'signin') {
       await w.loadURL('http://localhost:8765/');
       await wait(2500);
       ok(await js(`!!document.querySelector('[data-a="signsend"]')`), 'not signed in: the sign-in page shows');
