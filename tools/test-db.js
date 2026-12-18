@@ -82,7 +82,9 @@ const tag = 'bethal-test-' + Math.random().toString(36).slice(2, 8);
     ok(Array.isArray(del.body) && del.body.length === 0, 'rows cannot be really deleted by the app (only marked deleted)', del.body);
 
     // push subscriptions
-    const subA = { endpoint: 'https://fcm.googleapis.com/fcm/send/bethal-fake-test-' + tag, user_id: A.id, who: 'tino', p256dh: 'BOr8KEq0GyY4Q2Ab4kqhMBu3ePvtL7vBkKJ6cRV2ty8UixQ6mn9xNmF1XEaFPGL1Yk8AH7jpOU0dXq0mQKyK-Dw', auth: 'kyQXmKO4xS2a1mIpN6V5Zg' };
+    // a real P-256 key, like a browser makes, so the push library gets as far as Google
+    const crypto = require('crypto'), ecdh = crypto.createECDH('prime256v1'); ecdh.generateKeys();
+    const subA = { endpoint: 'https://fcm.googleapis.com/fcm/send/bethal-fake-test-' + tag, user_id: A.id, who: 'tino', p256dh: ecdh.getPublicKey().toString('base64url'), auth: crypto.randomBytes(16).toString('base64url') };
     const s1 = await call('POST', '/rest/v1/push_subs', { token: A.token, body: subA });
     ok(s1.status === 201, 'tino saves his own phone', s1);
     const s2 = await call('GET', '/rest/v1/push_subs?select=endpoint', { token: B.token });
